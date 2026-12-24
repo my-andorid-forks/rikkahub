@@ -67,7 +67,9 @@ jobs:
           # 写入Google Services配置
           echo '${{ secrets.GOOGLE_SERVICES_JSON }}' > app/google-services.json
 
-      # 仅在本次云端构建环境中临时修改 app/build.gradle.kts，只编译 arm64-v8a
+      # 仅在本次云端构建环境中临时修改 app/build.gradle.kts：
+      # 1. 仅保留 arm64-v8a
+      # 2. 关闭 splits 拆分，避免与 ndk.abiFilters 冲突
       - name: Configure arm64-v8a only
         run: |
           python3 - <<'EOF'
@@ -79,22 +81,17 @@ jobs:
           old_ndk = 'abiFilters += listOf("arm64-v8a", "x86_64")'
           new_ndk = 'abiFilters += listOf("arm64-v8a")'
 
-          old_split = 'include("arm64-v8a", "x86_64")'
-          new_split = 'include("arm64-v8a")'
-
-          old_univ = 'isUniversalApk = true'
-          new_univ = 'isUniversalApk = false'
+          old_split_enable = 'isEnable = !isBuildingBundle'
+          new_split_enable = 'isEnable = false'
 
           assert old_ndk in text, "未找到 ndk abiFilters 配置，请检查 app/build.gradle.kts"
-          assert old_split in text, "未找到 splits include 配置，请检查 app/build.gradle.kts"
-          assert old_univ in text, "未找到 isUniversalApk 配置，请检查 app/build.gradle.kts"
+          assert old_split_enable in text, "未找到 splits isEnable 配置，请检查 app/build.gradle.kts"
 
           text = text.replace(old_ndk, new_ndk, 1)
-          text = text.replace(old_split, new_split, 1)
-          text = text.replace(old_univ, new_univ, 1)
+          text = text.replace(old_split_enable, new_split_enable, 1)
 
           p.write_text(text, encoding="utf-8")
-          print("已成功修改构建配置：仅编译 arm64-v8a")
+          print("已成功修改构建配置：仅编译 arm64-v8a 且关闭 splits")
           EOF
 
       - name: Gradle Build
@@ -107,7 +104,12 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/github/release/*-arm64-v8a-release.apk "dist/rikkahub-${VERSION}-arm64-v8a.apk"
+          APK_FILE=$(find app/build/outputs/apk/github/release -maxdepth 1 -name "*.apk" | head -n 1)
+          if [ -z "$APK_FILE" ]; then
+            echo "::error::未找到编译生成的 APK 文件"
+            exit 1
+          fi
+          cp "$APK_FILE" "dist/rikkahub-${VERSION}-arm64-v8a.apk"
           cp app/build/outputs/mapping/githubRelease/mapping.txt "dist/mapping-${VERSION}.txt"
           ls -l dist
 
