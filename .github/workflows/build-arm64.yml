@@ -1,0 +1,124 @@
+name: Build ARM64 Only
+
+on:
+  # 在 GitHub 网页 Actions 页面手动点击运行
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # 发布 Release 需要写权限
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # 读取当前版本号，用于给安装包命名
+      - name: Read version
+        id: version
+        run: |
+          VERSION_NAME=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts)
+          echo "version=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+
+      # 与 Android Studio 自带的 JetBrains Runtime 21 保持一致
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'jetbrains'
+          java-version: '21'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # web 模块构建前端需要 Node + pnpm
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web-ui/pnpm-lock.yaml
+
+      - name: Install web-ui dependencies
+        working-directory: web-ui
+        run: pnpm install --frozen-lockfile
+
+      - name: Gradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+
+      - name: Prepare build files
+        run: |
+          # 解码base64编码的keystore文件
+          echo "${{ secrets.KEY_BASE64 }}" | base64 -d > app/app.key
+
+          # 写入签名配置到local.properties
+          echo "${{ secrets.SIGNING_CONFIG }}" > local.properties
+
+          # 写入Google Services配置
+          echo '${{ secrets.GOOGLE_SERVICES_JSON }}' > app/google-services.json
+
+      # 仅在本次云端构建环境中临时修改 app/build.gradle.kts，只编译 arm64-v8a
+      - name: Configure arm64-v8a only
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+
+          p = Path("app/build.gradle.kts")
+          text = p.read_text(encoding="utf-8")
+
+          old_ndk = 'abiFilters += listOf("arm64-v8a", "x86_64")'
+          new_ndk = 'abiFilters += listOf("arm64-v8a")'
+
+          old_split = 'include("arm64-v8a", "x86_64")'
+          new_split = 'include("arm64-v8a")'
+
+          old_univ = 'isUniversalApk = true'
+          new_univ = 'isUniversalApk = false'
+
+          assert old_ndk in text, "未找到 ndk abiFilters 配置，请检查 app/build.gradle.kts"
+          assert old_split in text, "未找到 splits include 配置，请检查 app/build.gradle.kts"
+          assert old_univ in text, "未找到 isUniversalApk 配置，请检查 app/build.gradle.kts"
+
+          text = text.replace(old_ndk, new_ndk, 1)
+          text = text.replace(old_split, new_split, 1)
+          text = text.replace(old_univ, new_univ, 1)
+
+          p.write_text(text, encoding="utf-8")
+          print("已成功修改构建配置：仅编译 arm64-v8a")
+          EOF
+
+      - name: Gradle Build
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleGithubRelease
+
+      - name: Prepare release assets
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/github/release/*-arm64-v8a-release.apk "dist/rikkahub-${VERSION}-arm64-v8a.apk"
+          cp app/build/outputs/mapping/githubRelease/mapping.txt "dist/mapping-${VERSION}.txt"
+          ls -l dist
+
+      # 发布为 Pre-release（固定 tag，每次运行覆盖更新）
+      - name: Publish arm64 release
+        uses: softprops/action-gh-release@v2
+        if: success()
+        with:
+          tag_name: arm64-latest
+          name: ARM64 Build (${{ steps.version.outputs.version }})
+          prerelease: true
+          body: |
+            仅 arm64-v8a 架构构建（版本 `${{ steps.version.outputs.version }}`，commit `${{ github.sha }}`）
+          files: dist/*
