@@ -147,7 +147,9 @@ fun ChatInput(
     canScrollDown: Boolean = false,
     canRegenerate: Boolean = false,
     onScrollUpClick: () -> Unit = {},
+    onScrollTopClick: () -> Unit = {},
     onScrollDownClick: () -> Unit = {},
+    onScrollBottomClick: () -> Unit = {},
     onRegenerateClick: () -> Unit = {},
     messageQueue: InboxState = InboxState(),
     onRemoveQueuedMessage: (Uuid) -> Unit = {},
@@ -338,22 +340,24 @@ fun ChatInput(
 
                         ActionIconButton(
                             onClick = onScrollUpClick,
+                            onLongClick = onScrollTopClick,
                             enabled = canScrollUp,
                         ) {
                             Icon(
                                 imageVector = HugeIcons.ArrowUp02,
-                                contentDescription = "向上滚动一条消息",
+                                contentDescription = "向上滚动一条消息（长按跳到第一条）",
                                 modifier = Modifier.size(20.dp),
                             )
                         }
 
                         ActionIconButton(
                             onClick = onScrollDownClick,
+                            onLongClick = onScrollBottomClick,
                             enabled = canScrollDown,
                         ) {
                             Icon(
                                 imageVector = HugeIcons.ArrowUp02,
-                                contentDescription = "向下滚动一条消息",
+                                contentDescription = "向下滚动一条消息（长按跳到最后一条）",
                                 modifier = Modifier
                                     .size(20.dp)
                                     .rotate(180f),
@@ -508,22 +512,51 @@ private fun BackgroundTasksButton(
 private fun ActionIconButton(
     onClick: () -> Unit,
     enabled: Boolean = true,
+    onLongClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val defaultContentColor = LocalContentColor.current
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.size(30.dp),
-        shape = CircleShape,
-        tonalElevation = 0.dp,
-        color = Color.Transparent,
-        contentColor = if (enabled) defaultContentColor else defaultContentColor.copy(alpha = 0.38f),
-    ) {
-        Box(
-            modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center
+    val resolvedColor = if (enabled) defaultContentColor else defaultContentColor.copy(alpha = 0.38f)
+    if (onLongClick != null) {
+        val hapticFeedback = LocalHapticFeedback.current
+        Surface(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .combinedClickable(
+                    enabled = enabled,
+                    onClick = onClick,
+                    onLongClick = {
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onLongClick()
+                    },
+                ),
+            shape = CircleShape,
+            tonalElevation = 0.dp,
+            color = Color.Transparent,
+            contentColor = resolvedColor,
         ) {
-            content()
+            Box(
+                modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center
+            ) {
+                content()
+            }
+        }
+    } else {
+        Surface(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier.size(30.dp),
+            shape = CircleShape,
+            tonalElevation = 0.dp,
+            color = Color.Transparent,
+            contentColor = resolvedColor,
+        ) {
+            Box(
+                modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center
+            ) {
+                content()
+            }
         }
     }
 }
