@@ -315,6 +315,7 @@ private fun ChatPageContent(
     var previewMode by rememberSaveable { mutableStateOf(false) }
     val selectionState = rememberChatSelectionState()
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showLastRegenerateConfirm by remember { mutableStateOf(false) }
     // 等用户选择分支从哪里开始的消息
     var forkingMessageId by remember { mutableStateOf<Uuid?>(null) }
     val forkAt: (Uuid, Boolean) -> Unit = { messageId, fromLastCheckpoint ->
@@ -357,10 +358,8 @@ private fun ChatPageContent(
         }
     }
 
-    val lastAiMessage = remember(conversation.messageNodes) {
-        conversation.messageNodes
-            .lastOrNull { it.currentMessage.role == MessageRole.ASSISTANT }
-            ?.currentMessage
+    val lastMessage = remember(conversation.messageNodes) {
+        conversation.messageNodes.lastOrNull()?.currentMessage
     }
     val canScrollUp by remember(chatListState) {
         derivedStateOf { chatListState.canScrollBackward }
@@ -368,7 +367,9 @@ private fun ChatPageContent(
     val canScrollDown by remember(chatListState) {
         derivedStateOf { chatListState.canScrollForward }
     }
-    val canRegenerate = loadingJob == null && lastAiMessage != null
+    val canRegenerate = loadingJob == null &&
+        lastMessage != null &&
+        (lastMessage.role == MessageRole.USER || lastMessage.role == MessageRole.ASSISTANT)
 
     TTSAutoPlay(vm = vm, setting = setting, conversation = conversation)
 
@@ -488,6 +489,11 @@ private fun ChatPageContent(
                             chatListState.animateScrollToItem(targetIndex)
                         }
                     },
+                    onScrollTopClick = {
+                        scope.launch {
+                            chatListState.animateScrollToItem(0)
+                        }
+                    },
                     onScrollDownClick = {
                         scope.launch {
                             val lastIndex = (chatListState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
@@ -495,10 +501,20 @@ private fun ChatPageContent(
                             chatListState.animateScrollToItem(targetIndex)
                         }
                     },
+                    onScrollBottomClick = {
+                        scope.launch {
+                            val lastIndex = (chatListState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+                            chatListState.animateScrollToItem(lastIndex)
+                        }
+                    },
                     onRegenerateClick = {
-                        lastAiMessage?.let { message ->
-                            chatScrollAnchor.anchorTurnOf(conversation.messageNodes, message.id)
-                            vm.regenerateAtMessage(message)
+                        lastMessage?.let { message ->
+                            if (message.role == MessageRole.USER) {
+                                showLastRegenerateConfirm = true
+                            } else if (message.role == MessageRole.ASSISTANT) {
+                                chatScrollAnchor.anchorTurnOf(conversation.messageNodes, message.id)
+                                vm.regenerateAtMessage(message)
+                            }
                         }
                     },
                     onUpdateChatModel = vm::setChatModel,
@@ -616,6 +632,22 @@ private fun ChatPageContent(
             },
             onDismiss = { showDeleteConfirm = false },
             text = { Text(stringResource(R.string.chat_page_delete_conversation_confirm)) },
+        )
+
+        RikkaConfirmDialog(
+            show = showLastRegenerateConfirm,
+            title = stringResource(R.string.regenerate),
+            confirmText = stringResource(R.string.confirm),
+            dismissText = stringResource(R.string.cancel),
+            onConfirm = {
+                showLastRegenerateConfirm = false
+                lastMessage?.let { message ->
+                    chatScrollAnchor.anchorTurnOf(conversation.messageNodes, message.id)
+                    vm.regenerateAtMessage(message)
+                }
+            },
+            onDismiss = { showLastRegenerateConfirm = false },
+            text = { Text(stringResource(R.string.regenerate_confirm_message)) },
         )
 
         forkingMessageId?.let { messageId ->
