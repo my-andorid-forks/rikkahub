@@ -64,6 +64,7 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import me.rerere.ai.core.MessageRole
 import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.hugeicons.HugeIcons
@@ -356,6 +357,19 @@ private fun ChatPageContent(
         }
     }
 
+    val lastAiMessage = remember(conversation.messageNodes) {
+        conversation.messageNodes
+            .lastOrNull { it.currentMessage.role == MessageRole.ASSISTANT }
+            ?.currentMessage
+    }
+    val canScrollUp by remember(chatListState) {
+        derivedStateOf { chatListState.canScrollBackward }
+    }
+    val canScrollDown by remember(chatListState) {
+        derivedStateOf { chatListState.canScrollForward }
+    }
+    val canRegenerate = loadingJob == null && lastAiMessage != null
+
     TTSAutoPlay(vm = vm, setting = setting, conversation = conversation)
 
     BackHandler(previewMode) {
@@ -459,6 +473,33 @@ private fun ChatPageContent(
                             vm.handleMessageSend(content = inputState.getContents(), answer = false)
                         }
                         inputState.clearInput()
+                    },
+                    canScrollUp = canScrollUp,
+                    canScrollDown = canScrollDown,
+                    canRegenerate = canRegenerate,
+                    onScrollUpClick = {
+                        scope.launch {
+                            val currentIndex = chatListState.firstVisibleItemIndex
+                            val targetIndex = if (chatListState.firstVisibleItemScrollOffset > 50) {
+                                currentIndex
+                            } else {
+                                (currentIndex - 1).coerceAtLeast(0)
+                            }
+                            chatListState.animateScrollToItem(targetIndex)
+                        }
+                    },
+                    onScrollDownClick = {
+                        scope.launch {
+                            val lastIndex = (chatListState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+                            val targetIndex = (chatListState.firstVisibleItemIndex + 1).coerceAtMost(lastIndex)
+                            chatListState.animateScrollToItem(targetIndex)
+                        }
+                    },
+                    onRegenerateClick = {
+                        lastAiMessage?.let { message ->
+                            chatScrollAnchor.anchorTurnOf(conversation.messageNodes, message.id)
+                            vm.regenerateAtMessage(message)
+                        }
                     },
                     onUpdateChatModel = vm::setChatModel,
                     onUpdateAssistant = vm::updateAssistant,
