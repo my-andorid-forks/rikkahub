@@ -45,6 +45,7 @@ import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -63,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -95,6 +97,7 @@ import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.ComputerTerminal01
 import me.rerere.hugeicons.stroke.Fullscreen
 import me.rerere.hugeicons.stroke.QuoteUp
+import me.rerere.hugeicons.stroke.Refresh03
 import me.rerere.hugeicons.stroke.Zap
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.Settings
@@ -140,6 +143,12 @@ fun ChatInput(
     onCancelClick: () -> Unit,
     onSendClick: () -> Unit,
     onLongSendClick: () -> Unit,
+    canScrollUp: Boolean = false,
+    canScrollDown: Boolean = false,
+    canRegenerate: Boolean = false,
+    onScrollUpClick: () -> Unit = {},
+    onScrollDownClick: () -> Unit = {},
+    onRegenerateClick: () -> Unit = {},
     messageQueue: InboxState = InboxState(),
     onRemoveQueuedMessage: (Uuid) -> Unit = {},
     onBeginEditQueuedMessage: (Uuid) -> QueuedMessage? = { null },
@@ -328,6 +337,41 @@ fun ChatInput(
                         }
 
                         ActionIconButton(
+                            onClick = onScrollUpClick,
+                            enabled = canScrollUp,
+                        ) {
+                            Icon(
+                                imageVector = HugeIcons.ArrowUp02,
+                                contentDescription = "向上滚动一条消息",
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+
+                        ActionIconButton(
+                            onClick = onScrollDownClick,
+                            enabled = canScrollDown,
+                        ) {
+                            Icon(
+                                imageVector = HugeIcons.ArrowUp02,
+                                contentDescription = "向下滚动一条消息",
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .rotate(180f),
+                            )
+                        }
+
+                        ActionIconButton(
+                            onClick = onRegenerateClick,
+                            enabled = canRegenerate,
+                        ) {
+                            Icon(
+                                imageVector = HugeIcons.Refresh03,
+                                contentDescription = stringResource(R.string.regenerate),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+
+                        ActionIconButton(
                             onClick = onMoreClick
                         ) {
                             Icon(
@@ -463,14 +507,18 @@ private fun BackgroundTasksButton(
 @Composable
 private fun ActionIconButton(
     onClick: () -> Unit,
+    enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    val defaultContentColor = LocalContentColor.current
     Surface(
         onClick = onClick,
+        enabled = enabled,
         modifier = Modifier.size(30.dp),
         shape = CircleShape,
         tonalElevation = 0.dp,
         color = Color.Transparent,
+        contentColor = if (enabled) defaultContentColor else defaultContentColor.copy(alpha = 0.38f),
     ) {
         Box(
             modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center
