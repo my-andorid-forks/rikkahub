@@ -146,11 +146,13 @@ fun ChatInput(
     canScrollUp: Boolean = false,
     canScrollDown: Boolean = false,
     canRegenerate: Boolean = false,
+    autoRetryEnabled: Boolean = false,
     onScrollUpClick: () -> Unit = {},
     onScrollTopClick: () -> Unit = {},
     onScrollDownClick: () -> Unit = {},
     onScrollBottomClick: () -> Unit = {},
     onRegenerateClick: () -> Unit = {},
+    onToggleAutoRetry: () -> Unit = {},
     messageQueue: InboxState = InboxState(),
     onRemoveQueuedMessage: (Uuid) -> Unit = {},
     onBeginEditQueuedMessage: (Uuid) -> QueuedMessage? = { null },
@@ -376,6 +378,18 @@ fun ChatInput(
                         }
 
                         ActionIconButton(
+                            onClick = onToggleAutoRetry,
+                            containerColor = if (autoRetryEnabled) Color(0xFF2E7D32) else Color.Transparent,
+                            contentColor = if (autoRetryEnabled) Color.White else null,
+                        ) {
+                            Icon(
+                                imageVector = HugeIcons.Zap,
+                                contentDescription = "失败自动重试",
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+
+                        ActionIconButton(
                             onClick = onMoreClick
                         ) {
                             Icon(
@@ -513,9 +527,11 @@ private fun ActionIconButton(
     onClick: () -> Unit,
     enabled: Boolean = true,
     onLongClick: (() -> Unit)? = null,
+    containerColor: Color = Color.Transparent,
+    contentColor: Color? = null,
     content: @Composable () -> Unit,
 ) {
-    val defaultContentColor = LocalContentColor.current
+    val defaultContentColor = contentColor ?: LocalContentColor.current
     val resolvedColor = if (enabled) defaultContentColor else defaultContentColor.copy(alpha = 0.38f)
     if (onLongClick != null) {
         val hapticFeedback = LocalHapticFeedback.current
@@ -533,7 +549,7 @@ private fun ActionIconButton(
                 ),
             shape = CircleShape,
             tonalElevation = 0.dp,
-            color = Color.Transparent,
+            color = containerColor,
             contentColor = resolvedColor,
         ) {
             Box(
@@ -549,7 +565,7 @@ private fun ActionIconButton(
             modifier = Modifier.size(30.dp),
             shape = CircleShape,
             tonalElevation = 0.dp,
-            color = Color.Transparent,
+            color = containerColor,
             contentColor = resolvedColor,
         ) {
             Box(
