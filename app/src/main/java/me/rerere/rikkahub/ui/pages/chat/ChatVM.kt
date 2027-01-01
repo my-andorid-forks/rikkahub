@@ -149,43 +149,6 @@ class ChatVM(
 
         // 记住对话ID, 方便下次启动恢复
         context.writeStringPreference("lastConversationId", _conversationId.toString())
-
-        // 失败自动重试监听
-        viewModelScope.launch {
-            settings.map { it.enableChatAutoRetry }.distinctUntilChanged().collect { enabled ->
-                if (!enabled) {
-                    retryJob?.cancel()
-                    autoRetryCount = 0
-                    seenErrorIds.addAll(errors.value.map { it.id })
-                }
-            }
-        }
-        viewModelScope.launch {
-            errors.collect { currentErrors ->
-                val currentSettings = settings.value
-                if (!currentSettings.enableChatAutoRetry) {
-                    seenErrorIds.addAll(currentErrors.map { it.id })
-                    return@collect
-                }
-                val newError = currentErrors.lastOrNull { it.id !in seenErrorIds }
-                if (newError != null) {
-                    seenErrorIds.addAll(currentErrors.map { it.id })
-                    if (autoRetryCount < currentSettings.chatAutoRetryMaxCount) {
-                        retryJob?.cancel()
-                        retryJob = viewModelScope.launch {
-                            delay(1000L)
-                            conversationJob.first { it == null }
-                            val latestSettings = settings.value
-                            if (!latestSettings.enableChatAutoRetry) return@launch
-                            val lastMessage = conversation.value.messageNodes.lastOrNull()?.currentMessage ?: return@launch
-                            autoRetryCount++
-                            dismissError(newError.id)
-                            chatService.regenerateAtMessage(_conversationId, lastMessage.id)
-                        }
-                    }
-                }
-            }
-        }
     }
 
     override fun onCleared() {
@@ -293,6 +256,45 @@ class ChatVM(
     val errors: StateFlow<List<ChatError>> = chatService.errors
         .map { errors -> errors.filter { it.isVisibleIn(_conversationId) } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    // 必须在 settings 和 errors 初始化之后再启动监听
+    init {
+        viewModelScope.launch {
+            settings.map { it.enableChatAutoRetry }.distinctUntilChanged().collect { enabled ->
+                if (!enabled) {
+                    retryJob?.cancel()
+                    autoRetryCount = 0
+                    seenErrorIds.addAll(errors.value.map { it.id })
+                }
+            }
+        }
+        viewModelScope.launch {
+            errors.collect { currentErrors ->
+                val currentSettings = settings.value
+                if (!currentSettings.enableChatAutoRetry) {
+                    seenErrorIds.addAll(currentErrors.map { it.id })
+                    return@collect
+                }
+                val newError = currentErrors.lastOrNull { it.id !in seenErrorIds }
+                if (newError != null) {
+                    seenErrorIds.addAll(currentErrors.map { it.id })
+                    if (autoRetryCount < currentSettings.chatAutoRetryMaxCount) {
+                        retryJob?.cancel()
+                        retryJob = viewModelScope.launch {
+                            delay(1000L)
+                            conversationJob.first { it == null }
+                            val latestSettings = settings.value
+                            if (!latestSettings.enableChatAutoRetry) return@launch
+                            val lastMessage = conversation.value.messageNodes.lastOrNull()?.currentMessage ?: return@launch
+                            autoRetryCount++
+                            dismissError(newError.id)
+                            chatService.regenerateAtMessage(_conversationId, lastMessage.id)
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     fun dismissError(id: Uuid) = chatService.dismissError(id)
 
