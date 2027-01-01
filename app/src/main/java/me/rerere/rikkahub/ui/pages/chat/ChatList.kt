@@ -95,6 +95,7 @@ fun ChatList(
     onRegenerate: (UIMessage) -> Unit = {},
     onEdit: (UIMessage) -> Unit = {},
     onForkMessage: (UIMessage) -> Unit = {},
+    onQuote: (String) -> Unit = {},
     onDelete: (UIMessage) -> Unit = {},
     onKeepOnlyBranch: (MessageNode) -> Unit = {},
     onDeleteNode: (MessageNode) -> Unit = {},
@@ -160,6 +161,7 @@ fun ChatList(
                 onRegenerate = onRegenerate,
                 onEdit = onEdit,
                 onForkMessage = onForkMessage,
+                onQuote = onQuote,
                 onDelete = onDelete,
                 onKeepOnlyBranch = onKeepOnlyBranch,
                 onDeleteNode = onDeleteNode,
@@ -235,6 +237,7 @@ private fun ChatListNormal(
     onRegenerate: (UIMessage) -> Unit,
     onEdit: (UIMessage) -> Unit,
     onForkMessage: (UIMessage) -> Unit,
+    onQuote: (String) -> Unit,
     onDelete: (UIMessage) -> Unit,
     onKeepOnlyBranch: (MessageNode) -> Unit,
     onDeleteNode: (MessageNode) -> Unit,
@@ -424,6 +427,8 @@ private fun ChatListNormal(
                             onClearTranslation = onClearTranslation,
                             onToolApproval = onToolApproval,
                             onToolAnswer = onToolAnswer,
+                            onQuote = onQuote,
+                            firstMessage = index == 0,
                             lastMessage = index == lastMessageIndex,
                         )
                     }
