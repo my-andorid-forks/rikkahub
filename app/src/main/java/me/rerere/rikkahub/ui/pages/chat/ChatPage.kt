@@ -478,6 +478,7 @@ private fun ChatPageContent(
                     canScrollUp = canScrollUp,
                     canScrollDown = canScrollDown,
                     canRegenerate = canRegenerate,
+                    autoRetryEnabled = setting.enableChatAutoRetry,
                     onScrollUpClick = {
                         scope.launch {
                             val currentIndex = chatListState.firstVisibleItemIndex
@@ -516,6 +517,9 @@ private fun ChatPageContent(
                                 vm.regenerateAtMessage(message)
                             }
                         }
+                    },
+                    onToggleAutoRetry = {
+                        vm.updateSettings { it.copy(enableChatAutoRetry = !it.enableChatAutoRetry) }
                     },
                     onUpdateChatModel = vm::setChatModel,
                     onUpdateAssistant = vm::updateAssistant,
