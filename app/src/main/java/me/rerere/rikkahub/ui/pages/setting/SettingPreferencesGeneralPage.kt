@@ -5,10 +5,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -19,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
@@ -47,6 +52,8 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
     var ttsPlaybackSpeed by remember(settings.defaultTTSPlaybackSpeed) {
         mutableFloatStateOf(settings.defaultTTSPlaybackSpeed)
     }
+    var showRetryCountDialog by remember { mutableStateOf(false) }
+    var retryCountInput by remember { mutableStateOf("") }
 
     fun updateDisplaySetting(setting: DisplaySetting) {
         displaySetting = setting
@@ -139,6 +146,26 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                             )
                         }
                     }
+                    switchItem(
+                        checked = settings.enableChatAutoRetry,
+                        onCheckedChange = {
+                            vm.updateSettings { latest -> latest.copy(enableChatAutoRetry = it) }
+                        },
+                        supportingContent = { Text("请求失败后等待 1 秒自动重新发起请求") },
+                        headlineContent = { Text("失败自动重试") },
+                    )
+                    formItem(
+                        headlineContent = { Text("失败自动重试最多次数") },
+                        supportingContent = { Text("连续失败达到此次数后停止自动重试（1~10 次）") },
+                        trailingContent = {
+                            TextButton(onClick = {
+                                retryCountInput = settings.chatAutoRetryMaxCount.toString()
+                                showRetryCountDialog = true
+                            }) {
+                                CardGroupValue("${settings.chatAutoRetryMaxCount} 次")
+                            }
+                        },
+                    ) {}
                 }
             }
 
@@ -333,5 +360,47 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                 }
             }
         }
+    }
+
+    if (showRetryCountDialog) {
+        val parsed = retryCountInput.toIntOrNull()
+        val isValid = parsed != null && parsed in 1..10
+        AlertDialog(
+            onDismissRequest = { showRetryCountDialog = false },
+            title = { Text("设置最大重试次数") },
+            text = {
+                OutlinedTextField(
+                    value = retryCountInput,
+                    onValueChange = { input ->
+                        if (input.all { it.isDigit() } && input.length <= 2) {
+                            retryCountInput = input
+                        }
+                    },
+                    label = { Text("请输入 1 到 10 的整数") },
+                    singleLine = true,
+                    isError = retryCountInput.isNotEmpty() && !isValid,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = isValid,
+                    onClick = {
+                        parsed?.let { count ->
+                            vm.updateSettings { it.copy(chatAutoRetryMaxCount = count) }
+                        }
+                        showRetryCountDialog = false
+                    },
+                ) {
+                    Text(stringResource(R.string.confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRetryCountDialog = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
     }
 }
