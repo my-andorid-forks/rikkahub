@@ -19,12 +19,14 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -94,6 +96,10 @@ class ChatVM(
     private var savedDraft = ChatDraft()
     private var incomingContentHandled = false
 
+    private val seenErrorIds = mutableSetOf<Uuid>()
+    private var autoRetryCount = 0
+    private var retryJob: Job? = null
+
     val voiceSession = VoiceSessionController(viewModelScope, context::getString) {
         chatService.enqueueVoiceMessage(_conversationId, it)
     }
@@ -143,9 +149,47 @@ class ChatVM(
 
         // 记住对话ID, 方便下次启动恢复
         context.writeStringPreference("lastConversationId", _conversationId.toString())
+
+        // 失败自动重试监听
+        viewModelScope.launch {
+            settings.map { it.enableChatAutoRetry }.distinctUntilChanged().collect { enabled ->
+                if (!enabled) {
+                    retryJob?.cancel()
+                    autoRetryCount = 0
+                    seenErrorIds.addAll(errors.value.map { it.id })
+                }
+            }
+        }
+        viewModelScope.launch {
+            errors.collect { currentErrors ->
+                val currentSettings = settings.value
+                if (!currentSettings.enableChatAutoRetry) {
+                    seenErrorIds.addAll(currentErrors.map { it.id })
+                    return@collect
+                }
+                val newError = currentErrors.lastOrNull { it.id !in seenErrorIds }
+                if (newError != null) {
+                    seenErrorIds.addAll(currentErrors.map { it.id })
+                    if (autoRetryCount < currentSettings.chatAutoRetryMaxCount) {
+                        retryJob?.cancel()
+                        retryJob = viewModelScope.launch {
+                            delay(1000L)
+                            conversationJob.first { it == null }
+                            val latestSettings = settings.value
+                            if (!latestSettings.enableChatAutoRetry) return@launch
+                            val lastMessage = conversation.value.messageNodes.lastOrNull()?.currentMessage ?: return@launch
+                            autoRetryCount++
+                            dismissError(newError.id)
+                            chatService.regenerateAtMessage(_conversationId, lastMessage.id)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     override fun onCleared() {
+        retryJob?.cancel()
         voiceSession.stop()
         flushDraft()
         super.onCleared()
@@ -346,6 +390,8 @@ class ChatVM(
      */
     fun handleMessageSend(content: List<UIMessagePart>,answer: Boolean = true) {
         if (content.isEmptyInputMessage()) return
+        retryJob?.cancel()
+        autoRetryCount = 0
         analytics.logEvent("ai_send_message", null)
 
         chatService.sendMessage(_conversationId, content, answer)
@@ -353,6 +399,8 @@ class ChatVM(
 
     fun handleMessageEdit(parts: List<UIMessagePart>, messageId: Uuid) {
         if (parts.isEmptyInputMessage()) return
+        retryJob?.cancel()
+        autoRetryCount = 0
         analytics.logEvent("ai_edit_message", null)
 
         viewModelScope.launch {
@@ -403,6 +451,8 @@ class ChatVM(
     }
 
     fun regenerateAtMessage(message: UIMessage) {
+        retryJob?.cancel()
+        autoRetryCount = 0
         analytics.logEvent("ai_regenerate_at_message", null)
         chatService.regenerateAtMessage(_conversationId, message.id)
     }
@@ -425,6 +475,8 @@ class ChatVM(
     }
 
     fun stopGeneration() {
+        retryJob?.cancel()
+        autoRetryCount = 0
         viewModelScope.launch {
             chatService.stopGeneration(_conversationId)
         }
